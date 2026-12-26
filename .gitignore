@@ -4,6 +4,7 @@
 !/.gitignore
 !/.github/
 !/README.md
+!/LICENSE
 !/analyst.py
 !/library.py
 !/book_profile.py

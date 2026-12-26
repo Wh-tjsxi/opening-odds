@@ -1,6 +1,7 @@
 # Opening Odds
 
 [![tests](https://github.com/Wh-tjsxi/opening-odds/actions/workflows/tests.yml/badge.svg)](https://github.com/Wh-tjsxi/opening-odds/actions/workflows/tests.yml)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue.svg)](LICENSE)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-orange.svg)
 
@@ -159,3 +160,9 @@ The most useful help is a way to prove this wrong: a harder test, a leak we miss
 just as well. [Open an issue](https://github.com/Wh-tjsxi/opening-odds/issues).
 
 **If you've ever wondered whether chapter 1 was good enough, star the repo so other authors can find it.**
+
+## License
+
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, research and
+educational use. Commercial use needs a separate license: open an issue or contact
+[@Wh-tjsxi](https://github.com/Wh-tjsxi).
