@@ -1,0 +1,152 @@
+# 每个站一段。加新站只改这里：fields 里 html: 开头的在网页源码里找，min: 取最小值，<n> 代表“数字加可选的万/亿”。
+# 限制分类：技术 / 平台明文 / 条款含糊 / 政策 / 作者指令 / 我的谨慎
+[defaults]
+delay = 6            # 每站两个请求之间至少几秒
+per_run = 60         # 每次最多读几本
+list_days = 1        # 列表页隔几天重看
+milestones = [3, 7, 14, 30, 60, 90]  # 开书第几天各读一次；没有开书日期的按入库那天算
+every_days = 0       # 另外每隔几天读一次，0 是不要
+raw = true           # 顺手留下 og 标签和带数字的短语，以后再筛
+
+[site.17k]
+enabled = true
+book = "https://www.17k.com/book/{}.html"
+ids = '/book/(\d+)\.html'
+parser = "17k"
+lists = ["https://www.17k.com/top/"]
+sample = { lo = 3652500, hi = 3689795, n = 150 }
+chapter = true
+cap = { figures = "点击、推荐票、签约", dates = "有（目录页）", chapter = "读得到", robots = "许", limit = "条款含糊：协议不许用未授权的第三方软件，robots.txt 却全开", todo = "目录页日期并进新收集器" }
+
+[site.faloo]
+enabled = true
+book = "https://b.faloo.com/{}.html"
+ids = 'b\.faloo\.com/(\d+)\.html'
+parser = "faloo"
+lists = ["https://b.faloo.com/y_5.html", "https://b.faloo.com/y_1.html", "https://b.faloo.com/y_2.html", "https://b.faloo.com/y_3.html"]
+sample = { lo = 1518000, hi = 1560212, n = 80 }
+chapter = true
+cap = { figures = "总阅读、月阅读、鲜花", dates = "只有更新日期", chapter = "读得到", robots = "许", limit = "没查到条款", todo = "找开书日期" }
+
+[site.qimao]
+enabled = true
+book = "https://www.qimao.com/shuku/{}/"
+ids = '/shuku/(\d+)/'
+parser = "qimao"
+lists = ["https://www.qimao.com/paihang/boy/new/date/", "https://www.qimao.com/paihang/boy/update/date/", "https://www.qimao.com/paihang"]
+chapter = true
+cap = { figures = "阅读、人气、评分、字数", dates = "只有更新日期", chapter = "读得到（在书页里）", robots = "许", limit = "条款含糊：没提爬虫，但不许复制平台内容，所以只存数字", todo = "找开书日期" }
+
+[site.fanqie]
+enabled = true
+book = "https://fanqienovel.com/page/{}"
+ids = '/page/(\d+)'
+parser = "fanqie"
+js_list = true
+lists = ["https://fanqienovel.com/library"]
+cap = { figures = "在读、字数、章数", dates = "只有更新日期", chapter = "乱码", robots = "许", limit = "技术：正文字体打乱；我的谨慎：不解码。条款没找到", todo = "核对条款；更多列表页" }
+
+[site.jjwxc]
+enabled = true
+book = "https://www.jjwxc.net/onebook.php?novelid={}"
+ids = 'onebook\.php\?novelid=(\d+)'
+need = "favs"
+lists = ["https://www.jjwxc.net/topten.php?orderstr=7"]
+sample = { lo = 9000000, hi = 10650000, n = 250 }
+cap = { figures = "收藏、书评、积分、字数", dates = "待核实", chapter = "没试", robots = "许", limit = "没查到不许抓的条款", todo = "试第一章；加新书榜" }
+[site.jjwxc.fields]
+title = 'html:<title>《(.*?)》'
+author = 'html:<title>《.*?》\s*([^_]*?)\s*_'
+category = '文章类型[：:]\s*(\S+)'
+signed = '签约状态[：:]\s*(已签约|未签约)'
+favs = '当前被收藏数[：:]\s*<n>'
+comments = '总书评数[：:]\s*<n>'
+points = '文章积分[：:]\s*<n>'
+words = '全文字数[：:]\s*<n>'
+status = '文章进度[：:]\s*(\S+)'
+first_date = 'min:html:(20\d\d-\d\d-\d\d) \d\d:\d\d'
+
+[site.ciweimao]
+enabled = false
+book = "https://www.ciweimao.com/book/{}"
+ids = 'ciweimao\.com/book/(\d+)'
+need = "reads_total"
+lists = ["https://www.ciweimao.com/rank-index"]
+cap = { figures = "点击、收藏、推荐、月票、字数", dates = "只有更新日期", chapter = "只露出一小段，页面有加密字样", robots = "许（部分目录除外）", limit = "没弄清：如实报身份就返回 404，之前用 curl 能打开，可能在拦不认识的程序；我的谨慎：不换名字。正文像是加密", todo = "写信问；核对条款" }
+[site.ciweimao.fields]
+title = 'html:<title>(.*?)(?:最新章节|小说|_|-|</title>)'
+reads_total = '总点击[：:]\s*<n>'
+reads_month = '月点击[：:]\s*<n>'
+favs = '总收藏[：:]\s*<n>'
+words = '总字数[：:]\s*<n>'
+last_date = '(20\d\d-\d\d-\d\d) \d\d:\d\d:\d\d \]'
+nature = '小说性质[：:]\s*(\S+)'
+
+[site.sfacg]
+enabled = true
+book = "https://book.sfacg.com/Novel/{}/"
+ids = '/Novel/(\d+)'
+need = "reads_total"
+lists = ["https://book.sfacg.com/"]
+sample = { lo = 600000, hi = 791900, n = 250 }
+cap = { figures = "人气、收藏、点赞、字数、月票", dates = "只有更新日期", chapter = "没试", robots = "没有规则文件", limit = "条款没查", todo = "查条款；试第一章" }
+[site.sfacg.fields]
+title = 'html:<title>(.*?)(?:,|，|-|_|</title>)'
+category = '类型[：:]\s*(\S+)'
+reads_total = '人气[：:]\s*<n>'
+favs = '收藏\s+<n>'
+likes = '赞\s+<n>'
+words = '字数[：:]\s*<n>'
+tickets_month = '本月月票[：:]\s*<n>'
+last_date = '更新[：:]\s*(20\d\d/\d+/\d+)'
+
+[site.tadu]
+enabled = false
+book = "https://www.tadu.com/book/{}"
+ids = '/book/(\d+)'
+js_book = true
+lists = ["https://www.tadu.com/"]
+cap = { figures = "待核实", dates = "待核实", chapter = "没试", robots = "许（部分目录除外）", limit = "技术：书页要跑脚本", todo = "用 Playwright 试" }
+
+[site.qqread]
+enabled = false
+book = "https://book.qq.com/book-detail/{}"
+ids = '/book-detail/(\d+)'
+js_list = true
+lists = ["https://book.qq.com/book-rank"]
+cap = { figures = "没试，地址没核实", dates = "没试", chapter = "/read.html 对所有程序关闭", robots = "独立程序许；ClaudeBot、ChatGPT-User、GPTbot 不许", limit = "条款含糊：阅文要求用它提供或认可的方式；我的谨慎：由作者自己运行，不在 Claude 会话里抓，正文不给 Claude", todo = "作者先跑 5 本，再按版面写字段" }
+
+[site.xxsy]
+enabled = false
+book = ""
+ids = ''
+lists = []
+cap = { figures = "没试", dates = "没试", chapter = "没试", robots = "同 QQ阅读，另关 /so/", limit = "同 QQ阅读", todo = "作者打开一本书，把网址发来" }
+
+[site.qidian]
+enabled = false
+book = ""
+ids = ''
+lists = []
+cap = { figures = "264 本旧书目，月票 107 本", dates = "可按编号粗估", chapter = "作者在浏览器里能读免费章", robots = "没读到（403）", limit = "平台拦截：防火墙返回 403", todo = "写信要授权；看网文大数据登录后有没有起点" }
+
+[site.zongheng]
+enabled = false
+book = "https://www.zongheng.com/detail/{}"
+ids = '/detail/(\d+)'
+need = "reads_total"
+lists = ["https://www.zongheng.com/rank"]
+cap = { figures = "总点击、总推荐、周推荐、字数", dates = "待核实", chapter = "试的那章 403", robots = "主站没有规则文件", limit = "平台明文：协议不许抓取、破解它的接口；公开网页的数字算不算，条款含糊", todo = "等作者定，或写信问" }
+[site.zongheng.fields]
+title = 'html:<title>(.*?)(?:最新章节|小说|_|-|</title>)'
+reads_total = '<n>\s*总点击'
+votes_total = '<n>\s*总推荐'
+votes_week = '<n>\s*周推荐'
+words = '<n>\s*字数'
+
+[site.wwdsj]
+enabled = false
+book = ""
+ids = ''
+lists = []
+cap = { figures = "网文大数据：番茄、短剧、漫剧有官方 MCP；起点页没登录是空的", dates = "没试", chapter = "多半没有", robots = "没有规则文件", limit = "要登录；导出和额度可能要会员", todo = "作者登录看起点页，先不买会员" }

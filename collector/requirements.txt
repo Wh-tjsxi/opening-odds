@@ -1,0 +1,10 @@
+scrapy==2.20.0
+playwright==1.66.1
+scrapy-playwright==0.0.48
+protego==0.7.0
+certifi==2026.11.20
+trafilatura==2.4.0
+lxml==6.2.1
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.10.0
