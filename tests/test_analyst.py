@@ -36,6 +36,15 @@ def test_exam_and_target_hidden():
     assert all(x[1] not in ("0", "6") for r in L.find(["下着大雨"]).values() for x in r)
 
 
+def test_starting_odds_ignore_the_library_mix():
+    L = lib(); P = {("faloo", f"x{i}"): {"genre": "玄幻", "attention": 90. if i < 3 else 10., "author": OPEN[9]} for i in range(9)}
+    L = library.Library(L.c, {**P, ("faloo", "0"): {"genre": "玄幻", "attention": 90., "author": OPEN[0]}}, [("faloo", "0")]); assert L.start("faloo", "玄幻") == 3 / 9 and L.start("faloo", "没有的类") == 1 / 3
+
+
+def test_only_the_frozen_books():
+    L = library.Library(lib().c, {("faloo", str(i)): {"genre": "玄幻", "attention": 90., "author": OPEN[i]} for i in range(6)}, only={("faloo", "1")}); assert set(L.P) == {("faloo", "1")}
+
+
 def test_search_is_balanced():
     f = lib().find(["下着大雨"], k=2); assert len(f["火"]) == len(f["冷"]) == 2
 

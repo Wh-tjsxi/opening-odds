@@ -1,7 +1,7 @@
 """分析师：读新书前 3 章，自己去资料库查真书，给出“进同类前三分之一”的可能性、证据和改法。
   python analyst.py book SITE ID            # 分析库里的一本（它自己和同作者的书先藏起来）
   python analyst.py file SITE 分类 FILE...   # 分析自己的稿子，一章一个文件
-  python analyst.py test N [--exam]         # N 本已知结果的书，比三种：有库、没库、成绩打乱的库
+  python analyst.py test N [bank,none,shuffle] [--exam]   # N 本已知结果的书，比三种：有库、没库、成绩打乱的库
   python analyst.py report [--exam]
 代码管计数、藏书、一火一冷的平衡；分析师只管看和判断。每次对话存在 reports/analyst/，不存别人的正文。"""
 import hashlib, json, random, re, sys, threading
@@ -60,7 +60,7 @@ class Case:
         return a
 
     def run(self, chapters, ask, model):
-        o = self.L.odds(self.site, self.genre); n = max(1, o["books"]); odds = f"起点：{self.site} 的{self.genre}，库里 {o['books']} 本，火 {o['火']}，中 {o['中']}，冷 {o['冷']}，起点大约 {100 * o['火'] / n:.0f}%。" if self.bank else "起点：按定义大约 33%。"
+        o = self.L.odds(self.site, self.genre); odds = f"起点：{self.site} 的{self.genre}，大约 {100 * self.L.start(self.site, self.genre):.0f}% 的书能进前三分之一。" + (f"资料库里这一类有 {o['books']} 本：火 {o['火']}，中 {o['中']}，冷 {o['冷']}。库里火的收多了，别拿这个当起点。" if self.bank else "")
         talk = odds + "\n\n【新书】\n" + "\n\n".join(f"第{i}章\n{t}" for i, t in enumerate(chapters, 1))[:CLIP]; sysm = BASE + (TOOLS if self.bank else "") + ANSWER; cost = 0
         for turn in range(TURNS):
             s, c = ask(sysm, talk + ("\n\n这是最后一次，直接给 answer。" if turn == TURNS - 1 else ""), model); cost += c
@@ -81,9 +81,9 @@ class Case:
         return None
 
 
-def make(site, book, P, arm):
+def make(site, book, P, arm, only=None):
     """藏好这本和同作者的书，再开库。arm: bank / none / shuffle"""
-    B = rate.books(site); who = B[book]["author"]; hide = {(s, b) for s in library.SITES for b, r in rate.books(s).items() if r["author"] == who} | {(site, book)}; L = library.Library(P=P, hide=hide)
+    B = rate.books(site); who = B[book]["author"]; hide = {(s, b) for s in library.SITES for b, r in rate.books(s).items() if r["author"] == who} | {(site, book)}; L = library.Library(P=P, hide=hide, only=only)
     if arm == "shuffle":
         r = random.Random(f"shuffle-{site}-{book}"); G = {}
         for k, p in sorted(L.P.items()): G.setdefault((k[0], p["genre"]), []).append(k)
@@ -113,12 +113,21 @@ def show(r):
 def scores(exam): return LOG / ("exam.json" if exam else "test.json")
 
 
-def pick(n, exam, P):
+def frozen(exam):
+    """第一次跑的时候把书单和成绩定死，以后收的书、涨的阅读都不影响这次测试。只存编号和数字。"""
+    f = LOG / ("exam_frozen.json" if exam else "test_frozen.json")
+    if not f.exists():
+        P = book_profile.build(); K = [list(k) for k in library.db().execute("select distinct site, book_id from chapters order by 1, 2")]
+        f.write_text(json.dumps({"P": [[*k, {x: p.get(x) for x in ("genre", "attention", "author")}] for k, p in P.items()], "have": K}, ensure_ascii=False), encoding="utf8")
+    D = json.loads(f.read_text(encoding="utf8")); return {(s, b): p for s, b, p in D["P"]}, {tuple(k) for k in D["have"]}
+
+
+def pick(n, exam, P, only):
     """按站、火中冷轮流取；已经在旧比赛里用过的考题书不算。"""
     f = R / "reports/strategy_pairs.json"; old = {(p["site"], p[w]) for p in (json.loads(f.read_text(encoding="utf8")) if f.exists() else []) for w in ("top", "low")}; G = {}
     for s, b, k in library.db().execute("select site, book_id, count(*) from chapters group by site, book_id"):
         r = rate.books(s).get(b)
-        if r and r["author"] and (s, b) in P and kb.result(P[s, b]) and k == 3 and kb.is_exam(r["author"]) == exam and not (exam and (s, b) in old): G.setdefault((s, kb.result(P[s, b])), []).append((s, b))
+        if r and r["author"] and (s, b) in only and (s, b) in P and kb.result(P[s, b]) and k == 3 and kb.is_exam(r["author"]) == exam and not (exam and (s, b) in old): G.setdefault((s, kb.result(P[s, b])), []).append((s, b))
     for v in G.values(): v.sort(key=lambda k: hashlib.sha256(f"analyst-{k}".encode()).hexdigest())
     out = []
     while len(out) < n and any(G.values()):
@@ -127,16 +136,22 @@ def pick(n, exam, P):
     return out
 
 
-def test(n, exam):
-    from show_book import ask
-    LOG.mkdir(parents=True, exist_ok=True); P = book_profile.build(); F = scores(exam); D = json.loads(F.read_text(encoding="utf8")) if F.exists() else {}; lock = threading.Lock()
-    jobs = [(s, b, a) for s, b in pick(n, exam, P) for a in ("bank", "none", "shuffle") if f"{s}-{b}|{a}" not in D]; print("要跑", len(jobs), flush=True)
+def test(n, exam, arms=("bank", "none", "shuffle"), cap=25.):
+    """arms：跑哪几种。cap：按 API 价格算，用到这么多就不再开新的。"""
+    from show_book import Chat
+    LOG.mkdir(parents=True, exist_ok=True); P, only = frozen(exam); F = scores(exam); D = json.loads(F.read_text(encoding="utf8")) if F.exists() else {}; lock = threading.Lock(); stop = []
+    jobs = [(s, b, a) for s, b in pick(n, exam, P, only) for a in arms if f"{s}-{b}|{a}" not in D]; print("要跑", len(jobs), flush=True)
     def one(j):
         s, b, a = j
-        try: r = Case(make(s, b, P, a), s, P[s, b]["genre"], f"{s}-{b}", a != "none").run(text(s, b), ask, rate.MODEL)
-        except (Exception, SystemExit) as e: print("没跑成", j, type(e).__name__, str(e)[:120], flush=True); return
+        if stop or sum(v["cost"] for v in D.values()) >= cap: return
+        try:
+            with Chat() as ask: r = Case(make(s, b, P, a, only), s, P[s, b]["genre"], f"{s}-{b}", a != "none").run(text(s, b), ask, rate.MODEL)
+        except (Exception, SystemExit) as e:
+            print("没跑成", j, type(e).__name__, str(e)[:120], flush=True)
+            if re.search("limit|429|额度", str(e), re.I): stop.append(1); print("碰到上限，停下，以后接着跑", flush=True)
+            return
         if not r: print("没给出答案", j, flush=True); return
-        with lock: D[f"{s}-{b}|{a}"] = {**r, "real": P[s, b]["attention"], "hit": int(kb.result(P[s, b]) == "火"), "genre": P[s, b]["genre"]}; F.write_text(json.dumps(D, ensure_ascii=False), encoding="utf8")
+        with lock: D[f"{s}-{b}|{a}"] = {**r, "real": P[s, b]["attention"], "hit": int(kb.result(P[s, b]) == "火"), "genre": P[s, b]["genre"]}; F.write_text(json.dumps(D, ensure_ascii=False), encoding="utf8"); print("好", s, b, a, f"${r['cost']:.2f}", flush=True)
     with ThreadPoolExecutor(4) as ex: list(ex.map(one, jobs))
     report(exam)
 
@@ -145,11 +160,15 @@ def auc(p, y): p, y = np.array(p, float), np.array(y); a, b = p[y == 1], p[y == 
 
 
 def report(exam=False):
-    D = json.loads(scores(exam).read_text(encoding="utf8")); K = sorted({k.split("|")[0] for k in D}); K = [k for k in K if all(f"{k}|{a}" in D for a in ("bank", "none", "shuffle"))]; y = np.array([D[f"{k}|bank"]["hit"] for k in K]); g = np.random.default_rng(0)
-    print(f"{'考试' if exam else '练习'}：{len(K)} 本三种都有，火的 {y.sum()} 本。瞎猜 AUC 0.50")
-    for a, n in (("bank", "有库"), ("none", "没库"), ("shuffle", "成绩打乱")):
-        p = np.array([D[f"{k}|{a}"]["p"] for k in K]); I = [g.integers(0, len(K), len(K)) for _ in range(2000)]; b = [auc(p[i], y[i]) for i in I]
-        print(f"  {n}：AUC {auc(p, y):.2f} ({np.nanquantile(b, .025):.2f}-{np.nanquantile(b, .975):.2f})，Brier {np.mean((p / 100 - y) ** 2):.3f}（只猜平均数 {np.mean((y.mean() - y) ** 2):.3f}），平均给 {p.mean():.0f}%，花费 ${sum(D[f'{k}|{a}']['cost'] for k in K):.2f}")
+    D = json.loads(scores(exam).read_text(encoding="utf8")); N = {"bank": "有库", "none": "没库", "shuffle": "成绩打乱"}; arms = [a for a in N if any(k.endswith("|" + a) for k in D)]
+    K = sorted({k.split("|")[0] for k in D}); K = [k for k in K if all(f"{k}|{a}" in D for a in arms)]; y = np.array([D[f"{k}|{arms[0]}"]["hit"] for k in K]); g = np.random.default_rng(0); I = [g.integers(0, len(K), len(K)) for _ in range(2000)] if K else []; B = {}
+    if not K: print("还没有几种都跑过的书"); return
+    print(f"{'考试' if exam else '练习'}：{len(K)} 本{'、'.join(N[a] for a in arms)}都有，火的 {y.sum()} 本。瞎猜 AUC 0.50")
+    for a in arms:
+        p = np.array([D[f"{k}|{a}"]["p"] for k in K]); b = B[a] = np.array([auc(p[i], y[i]) for i in I]); n = N[a]
+        print(f"  {n}：AUC {auc(p, y):.2f} ({np.nanquantile(b, .025):.2f}-{np.nanquantile(b, .975):.2f})，Brier {np.mean((p / 100 - y) ** 2):.3f}（只猜平均数 {np.mean((y.mean() - y) ** 2):.3f}），平均给 {p.mean():.0f}%，用量 ${sum(D[f'{k}|{a}']['cost'] for k in K):.2f}")
+    for a in arms[1:]:
+        d = B[arms[0]] - B[a]; print(f"  {N[arms[0]]}比{N[a]}：AUC 差 {np.nanmean(d):+.2f} ({np.nanquantile(d, .025):+.2f} 到 {np.nanquantile(d, .975):+.2f})，跨过 0 就是分不出")
 
 
 def calibrate():
@@ -160,17 +179,19 @@ def calibrate():
 
 
 def main(a):
-    from show_book import ask
+    from show_book import Chat
     exam = "--exam" in a; a = [x for x in a if x != "--exam"]
-    if a[0] == "test": test(int(a[1]), exam)
+    if a[0] == "test": test(int(a[1]), exam, *([a[2].split(",")] if a[2:] else []))
     elif a[0] == "report": report(exam)
     elif a[0] == "calibrate": calibrate()
     elif a[0] == "book":
-        s, b = a[1:3]; P = book_profile.build(); r = Case(make(s, b, P, "bank"), s, P[s, b]["genre"], f"{s}-{b}").run(text(s, b), ask, rate.MODEL)
+        s, b = a[1:3]; P = book_profile.build()
+        with Chat() as ask: r = Case(make(s, b, P, "bank"), s, P[s, b]["genre"], f"{s}-{b}").run(text(s, b), ask, rate.MODEL)
         show(r) if r else print("没给出答案")
         print("真实：超过", P[s, b]["attention"], "% 的同类")
     elif a[0] == "file":
-        r = Case(library.Library(), a[1], a[2], "file").run([Path(f).read_text(encoding="utf8") for f in a[3:]], ask, rate.MODEL); show(r) if r else print("没给出答案")
+        with Chat() as ask: r = Case(library.Library(), a[1], a[2], "file").run([Path(f).read_text(encoding="utf8") for f in a[3:]], ask, rate.MODEL)
+        show(r) if r else print("没给出答案")
 
 
 if __name__ == "__main__":

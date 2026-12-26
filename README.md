@@ -38,13 +38,13 @@ Against  The hits it read follow one hero who quickly gains something. This book
 Fix      Open on the premise. Reveal the first real item in chapter 2.
 Fix      Cut the long speech in chapter 3 by half.
 
-Read 6 books in full: 3 hits, 3 flops. 5 turns, about $0.76.
+Read 6 books in full: 3 hits, 3 flops. 5 turns, about $0.76 (now about $0.27).
 ```
 
 **What really happened:** the book beat 57% of its genre, so it did not reach the top third. The call was right, but
-one book proves nothing. The [real test](#measured-so-far) comes next.
+one book proves nothing. In the [first 30-book test](#measured-so-far), the library did not help.
 
-**Want to see whether it holds up? Star the repo to follow the result, whichever way it goes.**
+**Want to see whether it can be made to work? Star the repo to follow the results, whichever way they go.**
 
 ## For engineers: how it's built
 
@@ -64,6 +64,7 @@ flowchart LR
 | Area | What is used | What it does here |
 | --- | --- | --- |
 | **LLM agent** | Claude Sonnet, JSON tool loop in plain Python | Chooses what to search and read, up to 8 turns. No agent framework |
+| **Prompt caching** | One open conversation per book | Sends only what is new each turn. The same book went from $0.76 to $0.27 |
 | **Agentic retrieval (RAG)** | SQLite FTS5, trigram index | Full-text search over Chinese without word segmentation. Returns up to the same number of hits and flops |
 | **Guardrails** | Checks in code, not in the prompt | No early verdict until it has read at least 2 hits and 2 flops, where the genre has them (the last turn is the exception). It can't cite a book it hasn't read |
 | **Data collection** | Scrapy, Playwright, Trafilatura, Protego | Persistent queue, dated snapshots, honest user agent, stops when a site refuses |
@@ -86,6 +87,23 @@ flowchart LR
 As of 25 December 2026: **1,334 books** with public figures from 6 platforms, and **445 books** with opening chapters
 in the private library.
 
+### The analyst: first test, 30 books
+
+10 top-third books and 20 others, results hidden, same starting odds for both. AUC of 0.50 is a coin flip, 1.00 is
+perfect.
+
+| | AUC | 95% interval | Usage at API prices |
+| --- | --- | --- | --- |
+| Claude, no library | 0.69 | 0.47–0.89 | $1.60 |
+| **Claude with the library** | **0.61** | 0.38–0.81 | $7.72 |
+| No AI: length, dialogue share, sentence and paragraph length | 0.60 | 0.39–0.80 | none |
+
+**The library did not help.** The gap between the first two is within the noise (-0.09, from -0.31 to +0.15), and none
+of the three is reliably better than a coin flip on this many books. One book had no comparison books in its genre;
+leaving it out changes nothing important. The next version has to beat "no library" before it goes further.
+
+### Simpler methods: 30 easy pairs
+
 Before building the analyst, we tested simpler methods on 30 pairs of first chapters. Each pair had one widely read
 and one barely read book from the same site and genre. A coin flip gets 50%.
 
@@ -103,7 +121,7 @@ the noise. The table tests the simpler methods, **not the analyst**.
 
 | Next | Passes when |
 | --- | --- |
-| Practice test: with the library, without it, and with shuffled results | The real library beats both |
+| A better way to use the library, tested on new practice books | It beats Claude without the library, then a shuffled library |
 | Calibration, on at least 40 practice books | "30%" comes true about 30% of the time |
 | Final exam, on authors never used before | AUC of 0.75 or more |
 
@@ -147,10 +165,10 @@ Genres need several hits and flops before a verdict means much. Code comments an
 
 ## Limits
 
-- **Not validated yet.** Don't decide a book's future on this number.
+- **Not validated.** In the first test the library did not help. Don't decide a book's future on this number.
 - Openings are only part of success. Covers, titles, promotion and luck don't show in the text.
 - "Success" here means public readership on that platform, not income.
-- The starting odds come from the library, which doesn't yet hold hits and flops in their true proportions.
+- The library holds more hits than flops, so starting odds come from all ranked books instead.
 - Factual claims in the advice, such as historical errors, are the model's own and need checking.
 - The daily runner is for macOS.
 

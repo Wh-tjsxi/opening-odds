@@ -40,12 +40,18 @@ def get(site, limit=10 ** 6):
 
 
 class Library:
-    """分析师看到的书。hide：另外要藏起来的 (站, 书)。考题作者永远藏着。"""
-    def __init__(self, c=None, P=None, hide=()):
+    """分析师看到的书。hide：另外要藏起来的 (站, 书)。only：只许用这些书。考题作者永远藏着。"""
+    def __init__(self, c=None, P=None, hide=(), only=None):
         self.c = c or db(); P = P or book_profile.build(); B = {s: rate.books(s) for s in SITES} if P and c is None else None
         have = {(s, b) for s, b in self.c.execute("select distinct site, book_id from chapters")}
         author = lambda s, b: B[s][b]["author"] if B and b in B[s] else P[s, b].get("author", "")
-        self.P = {k: {**P[k], "res": kb.result(P[k])} for k in have if k in P and k not in set(hide) and author(*k) and not kb.is_exam(author(*k))}
+        self.P = {k: {**P[k], "res": kb.result(P[k])} for k in have if k in P and k not in set(hide) and (only is None or k in only) and author(*k) and not kb.is_exam(author(*k))}
+
+        self.all = {k: kb.result(p) for k, p in P.items() if k not in set(hide)}; self.genre = {k: P[k]["genre"] for k in self.all}
+
+    def start(self, site, genre):
+        """起点概率：这一类所有有成绩的书里火的占几成。不看资料库，因为资料库里火的收多了。不到 8 本就按定义算三分之一。"""
+        x = [r for k, r in self.all.items() if r and k[0] == site and self.genre[k] == genre]; return x.count("火") / len(x) if len(x) >= 8 else 1 / 3
 
     def pool(self, site=None, genre=None): return {k: p for k, p in self.P.items() if (not site or k[0] == site) and (not genre or p["genre"] == genre) and p["res"]}
 

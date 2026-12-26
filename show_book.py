@@ -3,7 +3,7 @@
   python show_book.py random [站] [--judge]   # 随机抽一本
   python show_book.py audit N|all [站...]     # 每站随机抽 N 本，自动对，报对上多少
 网页用真浏览器打开，取人眼看得到的字，跟收集器的读法分开。正文不落盘。"""
-import csv, html, json, os, random, re, subprocess, sys, tempfile, time
+import csv, html, json, os, random, re, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 R = Path(__file__).resolve().parent; sys.path.insert(0, str(R / "collector"))
@@ -66,6 +66,35 @@ def ask(system, text, model="sonnet"):
     except ValueError: raise SystemExit("评审没跑起来：" + (p.stderr or p.stdout)[:400])
     if j.get("is_error"): raise SystemExit("评审报错：" + str(j.get("result"))[:400])
     return j["result"], j.get("total_cost_usd") or 0
+
+
+class Chat:
+    """一次对话只开一个 Claude，读过的不重发，省额度。用法跟 ask 一样：每次给全文，这里只把新增的部分发出去。不留会话记录。"""
+    def __init__(self, wait=170): self.p, self.sent, self.cost, self.wait = None, "", 0., wait
+    def __enter__(self): return self
+    def __exit__(self, *_):
+        if self.p: self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close()
+        if self.p: self.dir.cleanup()
+
+    def __call__(self, system, text, model="sonnet"):
+        if not self.p:
+            env = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+            for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"): env.pop(k, None)
+            self.dir = tempfile.TemporaryDirectory()
+            self.p = subprocess.Popen(["claude", "-p", "--model", model, "--system-prompt", system, "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+                                       "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=self.dir.name, env=env)
+        assert text.startswith(self.sent), "前面的话变了，不能接着聊"
+        new, self.sent = text[len(self.sent):], text; t = threading.Timer(self.wait, self.p.kill); t.start()
+        try:
+            self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": new}}, ensure_ascii=False) + "\n"); self.p.stdin.flush()
+            for line in self.p.stdout:
+                j = json.loads(line)
+                if j.get("type") == "result": break
+            else: raise SystemExit("Claude 没回答就断了，或者超时")
+        except BrokenPipeError: raise SystemExit("Claude 没跑起来")
+        finally: t.cancel()
+        if j.get("is_error"): raise SystemExit("Claude 报错：" + str(j.get("result"))[:400])
+        c = (j.get("total_cost_usd") or 0) - self.cost; self.cost += c; return j["result"], c  # 它报的是累计数
 
 
 def judge(r, site):
